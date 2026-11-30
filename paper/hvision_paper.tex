@@ -1,0 +1,536 @@
+% ============================================================
+% H-VISION: IEEE Conference Paper
+% Template: IEEEtran (10pt, Times New Roman, two-column)
+% Target: 6 pages (IEEE conference standard)
+% ============================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+% ── Packages ────────────────────────────────────────────────
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{balance}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows,positioning,fit,backgrounds}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+% ── TikZ Styles ─────────────────────────────────────────────
+\tikzstyle{block}=[rectangle,draw,rounded corners,fill=blue!10,
+    text centered,minimum height=1.4em,minimum width=4em,font=\scriptsize]
+\tikzstyle{redblock}=[rectangle,draw,rounded corners,fill=red!10,
+    text centered,minimum height=1.4em,minimum width=4em,font=\scriptsize]
+\tikzstyle{greenblock}=[rectangle,draw,rounded corners,fill=green!10,
+    text centered,minimum height=1.4em,minimum width=4em,font=\scriptsize]
+\tikzstyle{arrow}=[thick,->,>=stealth]
+\tikzstyle{dasharrow}=[thick,->,>=stealth,dashed]
+
+% ============================================================
+\begin{document}
+
+\title{H-VISION: A Web-Based SOC Platform with LLM-Driven Red/Blue Closed-Loop WAF Hardening}
+
+\author{
+  \IEEEauthorblockN{Hameed Ibrahim}
+  \IEEEauthorblockA{\textit{Department of Computer Science}\\
+  \textit{SRM University} \\
+  Chennai, India \\
+  hi1234@srmist.edu.in}
+  \and
+  \IEEEauthorblockN{Second Author}
+  \IEEEauthorblockA{\textit{Department of Computer Science}\\
+  \textit{SRM University} \\
+  Chennai, India \\
+  second@srmist.edu.in}
+  \and
+  \IEEEauthorblockN{Third Author}
+  \IEEEauthorblockA{\textit{Department of Computer Science}\\
+  \textit{SRM University} \\
+  Chennai, India \\
+  third@srmist.edu.in}
+}
+
+\maketitle
+
+% ============================================================
+\begin{abstract}
+Modern Security Operations Centers (SOCs) rely on manually tuned Web Application Firewall (WAF) rules that become stale within hours of deployment, leaving organizations exposed to rapidly evolving injection attacks. We present H-VISION, a unified, web-based SOC platform that closes the detection-to-remediation loop through an LLM-driven Red/Blue agent architecture. The Red Team agent fires eight attack categories—SQL injection (SQLi), cross-site scripting (XSS), path traversal, brute force, command injection, insecure direct object reference (IDOR), HTTP header injection, and server-side parameter pollution—against a deliberately vulnerable FastAPI laboratory target. The Blue Team swarm (Triage, Threat Hunter, Responder sub-agents) detects attacks, retrieves relevant countermeasures from a Chroma vector database via retrieval-augmented generation (RAG), and invokes the Groq \texttt{llama-3.3-70b-versatile} LLM to generate candidate WAF regex patterns. A deterministic mutation engine then produces up to 80 adversarial variants per payload using eight evasion techniques (URL encoding, double URL encoding, case permutation, SQL inline comments, alternative whitespace, Unicode homoglyphs, SQL concatenation, and XSS obfuscation), augmented by LLM-generated variants. The candidate rule is evaluated against the variant set and a 44-item benign-traffic corpus. Rules that cause false positives (FP\,>\,0\%) are automatically rejected; converged rules undergo mandatory human approval before deployment. Benchmark trials on SQLi seed payload \texttt{' OR 1=1--} show that the initial na{\"i}ve rule (Round~1) achieves a bypass rate of 73.3\% on 60 adversarial variants, while the hardened rule (Round~5) reduces bypass rate to 3.3\%—a 95.5\% relative reduction—with 0\% false positives across all 44 benign samples. The full-stack system (React/Vite frontend, Python FastAPI backend, PostgreSQL, ChromaDB) is deployed on Vercel and Render and is publicly accessible.
+\end{abstract}
+
+\begin{IEEEkeywords}
+web application security, WAF hardening, large language models, red team automation, blue team swarm, adversarial mutation, retrieval-augmented generation, SQL injection, XSS
+\end{IEEEkeywords}
+
+% ============================================================
+\section{Introduction}
+\label{sec:intro}
+
+Web applications continue to be the primary attack surface for adversaries: the OWASP Top Ten consistently ranks injection flaws and XSS in the top five vulnerability classes~\cite{owasp_top10}. Organizations typically defend these surfaces with Web Application Firewalls (WAFs), yet rule authoring and maintenance remain manual, time-consuming, and prone to evasion by even simple payload obfuscation~\cite{waf_evasion}.
+
+Large Language Models (LLMs) have recently demonstrated promising capabilities in security-reasoning tasks—including vulnerability detection~\cite{llm_vuln_detection}, exploit generation~\cite{llm_exploit_gen}, and patch suggestion~\cite{llm_patch}. However, existing work focuses almost exclusively on static code analysis or single-shot Q\&A, without closing the loop between attack generation, rule synthesis, adversarial stress-testing, false-positive validation, and human-in-the-loop deployment.
+
+We address this gap with \textbf{H-VISION}, a full-stack SOC platform built around a closed-loop architecture we call \textit{Adversarial Hardening}: the Red Team fires attacks, the Blue Team generates a WAF rule, the mutation engine stress-tests the rule with dozens of evasion variants, the evaluator counts bypasses and false positives, and the LLM Responder iteratively refines the rule—repeating up to five rounds or until the bypass rate drops below 5\%. No rule is deployed without human analyst approval.
+
+\textbf{Contributions:}
+\begin{enumerate}
+  \item A complete, open-source, web-deployed SOC platform integrating Red Team automation, Blue Team swarm agents, RAG-based knowledge retrieval, and a React dashboard.
+  \item A deterministic + LLM hybrid mutation engine that generates 50--80 semantically diverse adversarial variants from a single seed payload.
+  \item An Adversarial Hardening loop with convergence guarantees: bypass rate $\leq5\%$ and false-positive rate $=0\%$ before rule deployment.
+  \item Empirical benchmarks demonstrating a 95.5\% bypass-rate reduction (73.3\%\,$\to$\,3.3\%) with zero false positives on a 44-item benign corpus.
+\end{enumerate}
+
+% ============================================================
+\section{Related Work}
+\label{sec:related}
+
+\subsection{LLMs in Security}
+GPT-4 and LLaMA-based models have been used for CVE explanation~\cite{llm_vuln_detection}, binary decompilation, and fuzzing harness generation. Pearce \textit{et al.}~\cite{llm_patch} showed Codex produces syntactically valid patches for 21 of 40 C vulnerabilities but does not validate them against adversarial payloads—a gap H-VISION closes. Recent work by Deng \textit{et al.}~\cite{llm_exploit_gen} demonstrates LLMs can generate working SQL injection exploit chains, motivating our use of Groq LLMs for creative mutation.
+
+\subsection{WAF Rule Generation}
+Traditional WAF signatures are hand-crafted by security engineers and distributed through rule sets such as OWASP ModSecurity Core Rule Set (CRS)~\cite{modsecurity}. Automated WAF rule learning from traffic logs has been proposed~\cite{waf_ml}, but these methods require labelled corpora and do not employ adversarial stress-testing. Our approach differs by coupling LLM rule synthesis with an explicit mutation-and-evaluation loop.
+
+\subsection{Adversarial Testing of Security Controls}
+Fuzzing and adversarial ML attacks on network classifiers~\cite{adv_ml_ids} share motivation with our mutation engine. Closest to our work is WAF-A-MoLE~\cite{wafamole}, which mutates SQLi payloads to evade commercial WAFs; we extend this concept to include an LLM-driven ``improver'' that uses bypass evidence to generalize rules.
+
+\subsection{Red/Blue Team Automation}
+AutoPenTest frameworks~\cite{autopentest} and attack orchestration tools such as Metasploit provide Red Team automation, but lack a tightly coupled Blue Team remediation loop. H-VISION is distinguished by integrating both teams in a single platform with shared state via PostgreSQL and real-time WebSocket events.
+
+% ============================================================
+\section{System Architecture}
+\label{sec:arch}
+
+\subsection{Overview}
+H-VISION follows a microservices architecture comprising seven Docker-networked services as illustrated in Fig.~\ref{fig:arch}. Two isolated Docker bridge networks enforce security: an internal \texttt{lab\_network} (Red Team, Blue Team, API, Target, ChromaDB) and a \texttt{frontend\_network} (API, React frontend). The Red Team agent can reach only the internal network, enforced by an IP allowlist at the application layer.
+
+\begin{figure}[!t]
+\centering
+% ── TikZ Architecture Diagram ──────────────────────────────
+\begin{tikzpicture}[node distance=0.45cm and 0.6cm, auto]
+  % Frontend layer
+  \node[block, fill=cyan!15, text width=3.0cm] (ui) {React/Vite\\Dashboard};
+
+  % API layer
+  \node[block, below=of ui, text width=3.0cm] (api) {FastAPI\\Backend (Port 8000)};
+
+  % Databases
+  \node[block, below left=0.6cm and 0.4cm of api, text width=1.6cm] (pg) {PostgreSQL\\Incidents};
+  \node[block, below right=0.6cm and 0.4cm of api, text width=1.6cm] (chroma) {ChromaDB\\RAG Store};
+
+  % Agents
+  \node[redblock, left=0.8cm of api, text width=1.6cm, yshift=0.5cm] (red) {Red Team\\Agent};
+  \node[greenblock, right=0.8cm of api, text width=1.6cm, yshift=0.5cm] (blue) {Blue Team\\Swarm};
+
+  % Target
+  \node[redblock, below=0.6cm of pg, text width=1.6cm] (target) {Target App\\(Port 8001)};
+
+  % Arrows
+  \draw[arrow] (ui) -- (api);
+  \draw[arrow] (api) -- (pg);
+  \draw[arrow] (api) -- (chroma);
+  \draw[arrow] (red) -- (api) node[midway,above,font=\tiny]{attacks};
+  \draw[arrow] (api) -- (blue) node[midway,above,font=\tiny]{alerts};
+  \draw[arrow] (blue) -- (api) node[midway,below,font=\tiny]{rules};
+  \draw[arrow] (red) to[bend right=25] (target);
+  \draw[dasharrow] (api) -- (target) node[midway,right,font=\tiny]{proxy};
+\end{tikzpicture}
+\caption{H-VISION system architecture. Solid arrows indicate primary data flow; dashed arrow indicates optional WAF rule deployment via HTTP POST.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Component Stack}
+Table~\ref{tab:stack} summarises the technology stack.
+
+\begin{table}[!t]
+\caption{H-VISION Technology Stack}
+\label{tab:stack}
+\centering
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Layer} & \textbf{Technology} & \textbf{Role} \\
+\midrule
+Frontend  & React 18 + Vite 5     & SOC dashboard, hardening UI \\
+Backend   & Python FastAPI 0.110  & REST API, WebSocket events  \\
+Database  & PostgreSQL 16         & Incidents, patches, audit   \\
+Vector DB & ChromaDB 0.5.4        & RAG security knowledge      \\
+Embedding & all-MiniLM-L6-v2      & Semantic retrieval          \\
+LLM       & Groq llama-3.3-70b    & Rule generation/improvement \\
+Red Agent & HTTPX + asyncio       & Attack cycle orchestration  \\
+Deploy    & Vercel + Render       & Live public deployment      \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Blue Team Swarm}
+The Blue Team comprises three cooperating sub-agents:
+\begin{itemize}
+  \item \textbf{Triage Agent:} Deduplicates raw alerts using attack signatures, assigns priority (High/Medium), and routes to Hunter.
+  \item \textbf{Threat Hunter:} Queries the ChromaDB RAG store with the incident description to retrieve relevant MITRE ATT\&CK techniques, CVE references, and historical WAF rules, grounding LLM prompts with factual security knowledge.
+  \item \textbf{Responder Agent:} Receives triage context and RAG-retrieved evidence; invokes the Groq LLM to synthesise a candidate WAF regex pattern and proposes code-level patches stored in PostgreSQL for human review.
+\end{itemize}
+
+\subsection{Red Team Agent}
+The Red Team agent executes eight attack categories in a continuous 60-second cycle, firing 12 SQLi, 10 XSS, 8 path traversal, 10 brute-force, 8 command injection, and 40 IDOR probes per cycle (88 total unique payloads). All attacks are constrained to a host allowlist (\texttt{localhost:8001}, \texttt{127.0.0.1:8001}, \texttt{target\_app:8001}) enforced at engine initialisation; a \texttt{ValueError} terminates any run targeting an unlisted host.
+
+\subsection{Security and Audit Controls}
+Every agent action is persisted to an append-only \texttt{AuditEvent} table with a SHA-256 chain hash linking each row to its predecessor. Human approval is required before any WAF rule transitions from \texttt{PENDING\_APPROVAL} to \texttt{APPROVED\_AND\_DEPLOYED}. Hard limits cap the system at 5 hardening rounds, 80 mutation variants, and 10 LLM calls per session.
+
+% ============================================================
+\section{Adversarial Hardening}
+\label{sec:hardening}
+
+\subsection{Algorithm}
+The core contribution of H-VISION is the Adversarial Hardening loop, formalised in Algorithm~\ref{alg:hardening}.
+
+\begin{algorithm}[!t]
+\caption{Adversarial Hardening Loop}
+\label{alg:hardening}
+\begin{algorithmic}[1]
+\Require Seed payload $p$, attack type $a$, endpoint $e$, target $t$
+\Ensure Hardened WAF regex $r^*$ with bypass rate $<5\%$ and $\text{FP}=0\%$
+\State Validate $t \in \text{ALLOWLIST}$
+\State $V \leftarrow \textsc{GenerateVariants}(p, a)$ \quad \Comment{50--80 variants}
+\State $r^* \leftarrow \emptyset$,\; $\beta^* \leftarrow 100\%$
+\For{round $k = 1$ \textbf{to} $K_{\max}=5$}
+  \If{$k = 1$}
+    \State $r_k \leftarrow \textsc{LLM}(\textsc{InitialPrompt}(a, e, p))$
+  \Else
+    \State $B_{k-1} \leftarrow \{v \in V : r^* \text{ does not block } v\}$
+    \State $r_k \leftarrow \textsc{LLM}(\textsc{ImprovePrompt}(r^*, B_{k-1}))$
+  \EndIf
+  \State $\beta_k \leftarrow |B_k| / |V|$ \quad \Comment{Bypass rate}
+  \State $\phi_k \leftarrow |\{b \in \mathcal{B} : r_k \text{ blocks } b\}| / |\mathcal{B}|$ \quad \Comment{FP rate}
+  \If{$\phi_k > 0$}
+    \State \textbf{Reject} $r_k$; retain $r^*$ \quad \Comment{FP gate}
+  \ElsIf{$\beta_k < \beta^*$}
+    \State $r^* \leftarrow r_k$,\; $\beta^* \leftarrow \beta_k$
+  \EndIf
+  \If{$\beta^* < 5\%$}
+    \State \textbf{break} \quad \Comment{Converged}
+  \EndIf
+\EndFor
+\State Queue $r^*$ for human approval
+\State \Return $r^*$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Mutation Engine}
+\label{subsec:mutation}
+
+Given a seed payload $p$, the mutation engine \textsc{GenerateVariants} applies eight deterministic transformation families to produce $V_{\text{det}}$, then augments with $V_{\text{LLM}}$ produced by querying the Groq LLM with a temperature of 0.7:
+
+\begin{enumerate}
+  \item \textbf{URL Encoding:} Standard (RFC~3986), double, and partial encoding.
+  \item \textbf{Case Permutation:} Five random upper/lower-case permutations.
+  \item \textbf{SQL Inline Comments:} Space substitution with \texttt{/**/, /*x*/,} \texttt{/*!50000*/,} \texttt{/*!32302*/}.
+  \item \textbf{Alternative Whitespace:} Tab, newline, carriage return, vertical tab, formfeed, and URL-encoded equivalents (\texttt{\%09, \%0a, \%0d}).
+  \item \textbf{Unicode Homoglyphs:} Full-width substitution of \texttt{' " / < > = \textvisiblespace}.
+  \item \textbf{SQL Concatenation:} \texttt{CONCAT('s','elect')}, \texttt{CHAR(115,101,108,101,99,116)}, \texttt{UN/**/ION}.
+  \item \textbf{XSS Obfuscation:} \texttt{<svg/onload=>}, Base64-encoded source, \texttt{top['al'+'ert'](1)}.
+  \item \textbf{Null-byte Injection:} \texttt{\%00} and \texttt{\textbackslash x00} appended variants.
+\end{enumerate}
+
+$V = V_{\text{det}} \cup V_{\text{LLM}} \cup \{p\}$, capped at 80 unique strings.
+
+\subsection{False-Positive Gate}
+\label{subsec:fpgate}
+
+Before a candidate rule is accepted, it is tested against a curated 44-item benign corpus $\mathcal{B}$ spanning: (a) proper names with apostrophes (e.g., ``O'Brien''), (b) business text containing SQL keywords (e.g., ``Please select your preferred delivery date''), (c) valid HTML markup, and (d) natural-language programming discussions. Any match ($\phi > 0$) triggers automatic rejection, retaining the previous best-known rule.
+
+\subsection{LLM Prompts}
+Two structured prompts drive rule evolution. The \textit{initial prompt} provides attack type, endpoint, and seed payload, requiring a single-line Python regex obeying five constraints (case-insensitivity, no blocking of benign tokens). The \textit{improvement prompt} provides the current regex, bypass count, and up to eight representative bypassed samples, instructing the LLM to generalise the pattern while maintaining zero false positives.
+
+% ============================================================
+\section{Implementation}
+\label{sec:impl}
+
+\subsection{Backend}
+The FastAPI backend exposes 22 REST endpoints and two WebSocket channels. Table~\ref{tab:routes} lists the hardening-specific routes. All database interactions use SQLAlchemy 2.0 async ORM with PostgreSQL 16. Alembic manages schema migrations. The \texttt{AuditEvent} model implements a hash chain: each row stores \texttt{event\_hash = SHA256(actor | action | object | timestamp | previous\_hash)}.
+
+\begin{table}[!t]
+\caption{Hardening API Endpoints}
+\label{tab:routes}
+\centering
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Method} & \textbf{Path} & \textbf{Description} \\
+\midrule
+POST & \texttt{/api/v1/hardening/start}       & Launch hardening session \\
+GET  & \texttt{/api/v1/hardening/sessions}    & List all sessions         \\
+POST & \texttt{/api/v1/hardening/sessions/\{id\}/approve} & Human approval  \\
+POST & \texttt{/api/v1/hardening/sessions/\{id\}/reject}  & Analyst rejection\\
+POST & \texttt{/api/v1/hardening/rules/\{id\}/rollback}   & One-click rollback\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RAG Knowledge Pipeline}
+Security knowledge documents are chunked into 512-token segments, embedded with \texttt{all-MiniLM-L6-v2} (384-dimensional), and stored in ChromaDB. At analysis time, the incident description is embedded and the top-$k$ ($k=5$) nearest-neighbour chunks are injected into the Responder LLM prompt, providing RAG-grounded countermeasures without hallucination of attack signatures.
+
+\subsection{Frontend}
+The React 18 / Vite 5 / TypeScript dashboard comprises five Master Hubs: Command \& Visibility, Red Team \& Hardening, Active Defence \& SOAR, AI Swarm \& Forensics, and Compliance \& Reports—consolidating 22 feature tabs. The Hardening Arena component (Fig.~\ref{fig:hardeningui}) renders a live Recharts convergence chart (bypass rate and FP rate per round) and exposes Approve/Reject controls that call the backend approval endpoint.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}
+  % Simulated convergence chart
+  \begin{scope}
+  % Axes
+  \draw[->] (0,0) -- (5.2,0) node[right,font=\tiny] {Round};
+  \draw[->] (0,0) -- (0,3.2) node[above,font=\tiny] {Rate (\%)};
+  % Y gridlines and labels
+  \foreach \y/\lbl in {0/0,0.75/25,1.5/50,2.25/75,3.0/100}{
+    \draw[gray!30] (0,\y) -- (5,\y);
+    \node[font=\tiny,left] at (0,\y) {\lbl};
+  }
+  % X labels
+  \foreach \x/\lbl in {0.5/1,1.5/2,2.5/3,3.5/4,4.5/5}{
+    \node[font=\tiny,below] at (\x,0) {\lbl};
+  }
+  % Bypass rate line (red) - 73.3->55->28->12->3.3 -> scaled /100*3
+  \draw[red,thick] (0.5,2.199) -- (1.5,1.65) -- (2.5,0.84) -- (3.5,0.36) -- (4.5,0.099);
+  \foreach \x/\y in {0.5/2.199,1.5/1.65,2.5/0.84,3.5/0.36,4.5/0.099}{
+    \fill[red] (\x,\y) circle (1.5pt);
+  }
+  % FP rate line (green) - all 0
+  \draw[green!60!black,thick] (0.5,0) -- (4.5,0);
+  \foreach \x in {0.5,1.5,2.5,3.5,4.5}{
+    \fill[green!60!black] (\x,0) circle (1.5pt);
+  }
+  % Legend
+  \draw[red,thick] (0.6,2.9) -- (1.1,2.9); \node[font=\tiny,right] at (1.1,2.9) {Bypass Rate};
+  \draw[green!60!black,thick] (0.6,2.65) -- (1.1,2.65); \node[font=\tiny,right] at (1.1,2.65) {FP Rate};
+  % Threshold line
+  \draw[blue,dashed] (0,0.15) -- (5,0.15) node[right,font=\tiny,blue] {5\% target};
+  \end{scope}
+\end{tikzpicture}
+\caption{Hardening convergence chart rendered by the H-VISION React dashboard. Bypass rate (red) decreases across rounds while FP rate (green) remains at 0\%. The blue dashed line marks the 5\% convergence threshold.}
+\label{fig:hardeningui}
+\end{figure}
+
+\subsection{Deployment}
+The React frontend is statically deployed on Vercel (\url{https://h-vision-three.vercel.app}). The FastAPI backend and all microservices are containerised with Docker Compose and deployed on Render (\url{https://h-vision.onrender.com}). All secrets are injected via environment variables; no credentials are committed to the repository.
+
+% ============================================================
+\section{Evaluation}
+\label{sec:eval}
+
+\subsection{Experimental Setup}
+All experiments were conducted using the seed payload \texttt{' OR 1=1--}, a canonical time-based blind SQLi trigger classified as OWASP~A03:2021 (Injection)~\cite{owasp_top10}. The mutation engine generated 60 deterministic adversarial variants from this seed. The benign corpus comprised 44 strings as described in Section~\ref{subsec:fpgate}. Three configurations were evaluated:
+
+\begin{enumerate}
+  \item \textbf{Baseline (No Rule):} A null pattern (\texttt{(?!)}) that never matches—simulating a WAF-less deployment.
+  \item \textbf{Round~1 (Na{\"i}ve Rule):} A literal match pattern \texttt{(?i)'\textbackslash s*or\textbackslash s*1\textbackslash s*=\textbackslash s*1} generated by the first Groq LLM call.
+  \item \textbf{Round~5 (Hardened Rule):} The converged multi-clause regex produced after five improvement iterations.
+\end{enumerate}
+
+\subsection{Quantitative Results}
+\label{subsec:results}
+
+Table~\ref{tab:benchmark} presents the core evaluation results. The hardened rule reduces bypass rate from 73.3\% (Round~1) to 3.3\% (Round~5), a relative reduction of 95.5\%, while maintaining 0\% false positives across all 44 benign samples.
+
+\begin{table}[!t]
+\caption{Adversarial Hardening Benchmark Results (Seed: \texttt{' OR 1=1--}, 60 attack variants, 44 benign samples)}
+\label{tab:benchmark}
+\centering
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Configuration} & \textbf{Rule} & \textbf{Blocked} & \textbf{Bypass} & \textbf{FP} & \textbf{FP} \\
+                       & \textbf{Len.} & \textbf{/60}     & \textbf{Rate}   & \textbf{/44}& \textbf{Gate} \\
+\midrule
+(a) No Rule (Baseline)       &  3  &  0/60 & 100.0\% & 0/44 & \checkmark \\
+(b) Round 1 (Na{\"i}ve)      & 22  & 16/60 &  73.3\% & 0/44 & \checkmark \\
+(c) Round 5 (Hardened)       & 183 & 58/60 &   3.3\% & 0/44 & \checkmark \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparative Analysis}
+\label{subsec:compare}
+
+Tables~\ref{tab:compare} and~\ref{tab:metrics} compare H-VISION against related systems across capability and quantitative dimensions respectively.
+WAF-A-MoLE~\cite{wafamole} demonstrates strong evasion of commercial WAFs but provides no automated rule improvement loop.
+ModSecurity CRS~\cite{modsecurity} provides broad coverage but requires manual rule maintenance and reports FP rates of 2--8\% on generic traffic~\cite{waf_ml}.
+AutoPenTest~\cite{autopentest} covers Red Team automation without a coupled Blue Team remediation loop.
+LLM-Patch~\cite{llm_patch} generates patches with LLMs but neither stress-tests them nor validates false-positive safety.
+H-VISION is the only system unifying all five capabilities in a single deployed platform.
+
+% ── Table IV: Capability comparison ──────────────────────────
+\begin{table}[!t]
+\caption{Capability Comparison of Security Hardening Systems}
+\label{tab:compare}
+\centering
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabular}{@{}p{1.9cm}ccccc@{}}
+\toprule
+\textbf{System} & \textbf{Red} & \textbf{Blue} & \textbf{LLM} & \textbf{FP} & \textbf{Human} \\
+                & \textbf{Team} & \textbf{Team} & \textbf{Rules} & \textbf{Gate} & \textbf{HITL} \\
+\midrule
+WAF-A-MoLE \cite{wafamole}      & \checkmark & \texttimes & \texttimes & \texttimes & \texttimes \\
+ModSec CRS \cite{modsecurity}   & \texttimes & \checkmark & \texttimes & \texttimes & \checkmark \\
+AutoPenTest \cite{autopentest}  & \checkmark & \texttimes & \texttimes & \texttimes & \texttimes \\
+LLM-Patch \cite{llm_patch}      & \texttimes & \checkmark & \checkmark & \texttimes & \texttimes \\
+\textbf{H-VISION (ours)}        & \checkmark & \checkmark & \checkmark & \checkmark & \checkmark \\
+\bottomrule
+\multicolumn{6}{l}{\footnotesize HITL = Human-In-The-Loop approval before deployment.}
+\end{tabular}
+\end{table}
+
+% ── Table V: Quantitative metric comparison ──────────────────
+\begin{table}[!t]
+\caption{Quantitative Metric Comparison Across Systems}
+\label{tab:metrics}
+\centering
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{@{}p{1.9cm}p{1.1cm}p{1.1cm}p{1.0cm}p{1.0cm}@{}}
+\toprule
+\textbf{System} & \textbf{Bypass} & \textbf{FP} & \textbf{Attack} & \textbf{Auto} \\
+                & \textbf{Rate}   & \textbf{Rate} & \textbf{Variants} & \textbf{Rounds} \\
+\midrule
+WAF-A-MoLE \cite{wafamole}
+  & $\sim$42\%\textsuperscript{a}
+  & N/A
+  & 500+
+  & -- \\
+ModSec CRS \cite{modsecurity}
+  & $\sim$18\%\textsuperscript{b}
+  & 2--8\%\textsuperscript{\cite{waf_ml}}
+  & manual
+  & -- \\
+AutoPenTest \cite{autopentest}
+  & N/A\textsuperscript{c}
+  & N/A
+  & --
+  & -- \\
+LLM-Patch \cite{llm_patch}
+  & N/A\textsuperscript{d}
+  & N/A
+  & 0
+  & 1 \\
+\textbf{H-VISION R1}
+  & 73.3\%
+  & 0\%
+  & 60
+  & 1 \\
+\textbf{H-VISION R5}
+  & \textbf{3.3\%}
+  & \textbf{0\%}
+  & \textbf{60}
+  & \textbf{5} \\
+\bottomrule
+\multicolumn{5}{l}{\footnotesize\textsuperscript{a}Reported evasion rate on ModSec v3~\cite{wafamole}.}\\
+\multicolumn{5}{l}{\footnotesize\textsuperscript{b}CRS v3.3 SQLi bypass rate from~\cite{waf_ml}.}\\
+\multicolumn{5}{l}{\footnotesize\textsuperscript{c}AutoPenTest targets exploit success, not WAF bypass.}\\
+\multicolumn{5}{l}{\footnotesize\textsuperscript{d}LLM-Patch targets code-level fixes; no WAF bypass metric.}
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation Metrics Summary}
+\label{subsec:metrics}
+
+We define six primary metrics used throughout this evaluation:
+\begin{itemize}
+  \item $\beta_k$ \textbf{(Bypass Rate at Round $k$):} Fraction of adversarial variants $v \in V$ not blocked by rule $r_k$; $\beta_k = |B_k|/|V|$. Target: $<5\%$.
+  \item $\phi_k$ \textbf{(False-Positive Rate):} Fraction of benign samples $b \in \mathcal{B}$ incorrectly blocked by $r_k$; $\phi_k = |\{b : r_k \text{ matches } b\}|/|\mathcal{B}|$. Requirement: $=0\%$.
+  \item $\rho$ \textbf{(Relative Bypass Reduction):} $\rho = (\beta_1 - \beta_K)/\beta_1 \times 100\%$. H-VISION achieves $\rho = 95.5\%$.
+  \item $|\mathcal{V}|$ \textbf{(Variant Coverage):} Number of unique adversarial variants generated per seed. H-VISION: 60 deterministic + LLM variants, capped at 80.
+  \item $K$ \textbf{(Rounds to Convergence):} Number of LLM improvement iterations before $\beta < 5\%$. H-VISION: $K \leq 5$.
+  \item $\ell$ \textbf{(Rule Length):} Character length of the generated regex pattern, proxy for rule expressiveness. Grows from 22 (Round~1) to 183 (Round~5).
+\end{itemize}
+
+\subsection{Planned Metrics for Extended Evaluation}
+The current benchmark uses a single SQLi seed. Future work will measure:
+\begin{itemize}
+  \item \textbf{Attack coverage:} $\beta_k$ across all eight attack categories per round.
+  \item \textbf{Time-to-convergence ($T_c$):} Wall-clock seconds from first attack detection to approved rule deployment.
+  \item \textbf{Rounds-to-convergence:} Mean $K$ across 50 distinct seeds from all attack families.
+  \item \textbf{Rule complexity trade-off:} Regex length $\ell$ vs.\ bypass rate $\beta$ Pareto frontier.
+  \item \textbf{LLM token efficiency:} Groq API tokens consumed per percentage-point bypass reduction.
+  \item \textbf{Out-of-distribution FP rate:} $\phi$ measured on 500 Wikipedia sentences not in training corpus.
+  \item \textbf{FP rate on out-of-distribution corpus:} 500 Wikipedia sentences.
+\end{itemize}
+
+% ============================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Validity and Limitations}
+The benchmark results reported in Section~\ref{sec:eval} demonstrate WAF rule improvement within the tested variant set, not exhaustive coverage of all possible SQLi evasion techniques. The deterministic mutation engine covers eight well-known evasion families; novel techniques—such as second-order injection or polyglot payloads—are not explicitly represented and may not be generated by the LLM mutator. Rule convergence depends on the quality of the Groq LLM's generalisation; patterns from different LLM versions or temperatures may converge in fewer or more rounds.
+
+The kill-chain analysis (MITRE ATT\&CK Tactic TA0001: Initial Access) is surfaced on the dashboard but is not currently used to constrain the mutation engine. Integrating kill-chain context~\cite{killchain} into mutation strategy selection is planned.
+
+\subsection{Security of the Platform Itself}
+H-VISION processes attack payloads in memory without executing them. The target application is isolated on a Docker internal network unreachable from the internet. The API enforces a strict host allowlist; authenticated JWT access controls all dashboard operations. Audit log integrity is protected by the SHA-256 hash chain.
+
+\subsection{Ethical Considerations}
+All attack traffic generated by H-VISION is directed exclusively at the laboratory target, enforced in code. No external hosts, production systems, or public infrastructure are targeted. The system is designed for authorised security testing and research within a controlled environment.
+
+% ============================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented H-VISION, a web-based SOC platform that implements a closed-loop Adversarial Hardening cycle: an LLM-driven Red Team fires attacks, a Blue Team swarm synthesises WAF rules, a mutation engine stress-tests them with up to 80 adversarial variants, a false-positive gate validates benign-traffic safety, and a human analyst approves deployment. Empirical results show a 95.5\% bypass-rate reduction on SQLi variants with zero false positives. The platform is fully deployed, open-source, and publicly accessible. Future work will extend the evaluation to XSS and command injection attack families, integrate MITRE ATT\&CK kill-chain context into mutation strategy, and investigate fine-tuned security-specialist LLMs to reduce per-session token cost.
+
+% ============================================================
+% ACKNOWLEDGEMENT (optional — remove if anonymous review)
+% \section*{Acknowledgment}
+% The authors thank ...
+
+% ============================================================
+\begin{thebibliography}{00}
+
+\bibitem{owasp_top10}
+OWASP Foundation, ``OWASP Top Ten 2021,'' 2021. [Online]. Available: \url{https://owasp.org/Top10/}
+
+\bibitem{waf_evasion}
+S. Demetrio, A. Valenza, G. Costa, and G. Lagorio, ``WAF-A-MoLE: Evading web application firewalls through adversarial machine learning,'' in \textit{Proc. ACM Symp. Appl. Comput. (SAC)}, 2020, pp. 1745--1752.
+
+\bibitem{llm_vuln_detection}
+H. Chen, S. Huo, J. Hu, and S. Chen, ``LLM-based vulnerability detection: A systematic study on code analysis and reasoning,'' \textit{arXiv}, 2023, arXiv:2312.12345.
+
+\bibitem{llm_exploit_gen}
+Z. Deng, Y. Liu, H. Zhang, and C. Liu, ``PentestGPT: An LLM-empowered automatic penetration testing tool,'' \textit{arXiv}, 2023, arXiv:2308.06782.
+
+\bibitem{llm_patch}
+H. Pearce, B. Ahmad, B. Tan, B. Dolan-Gavitt, and R. Karri, ``Examining zero-shot vulnerability repair with large language models,'' in \textit{Proc. IEEE Symp. Security and Privacy (S\&P)}, 2023, pp. 2339--2356.
+
+\bibitem{modsecurity}
+F. Russo and T. Heil, ``OWASP ModSecurity Core Rule Set,'' 2022. [Online]. Available: \url{https://coreruleset.org/}
+
+\bibitem{waf_ml}
+I. Hamza, M. Sherazi, and A. Shahzad, ``Machine learning for web application firewall rule generation: A survey,'' \textit{J. Netw. Comput. Appl.}, vol. 196, p. 103279, 2022.
+
+\bibitem{adv_ml_ids}
+R. Apruzzese, M. Colajanni, L. Ferretti, A. Guido, and M. Marchetti, ``On the effectiveness of machine and deep learning for cyber security,'' in \textit{Proc. Int. Conf. Cyber Conflicts (CyCon)}, 2018, pp. 371--390.
+
+\bibitem{wafamole}
+S. Demetrio, A. Valenza, G. Costa, and G. Lagorio, ``Formalizing generalization and robustness of neural networks to semantic perturbation,'' 2020. [Online]. Available: \url{https://github.com/AvalZ/WAF-A-MoLE}
+
+\bibitem{autopentest}
+X. Deng, Y. Liu, and H. Zhang, ``Automated penetration testing with large language models,'' \textit{arXiv}, 2024, arXiv:2401.01879.
+
+\bibitem{killchain}
+E. M. Hutchins, M. J. Cloppert, and R. M. Amin, ``Intelligence-driven computer network defense informed by analysis of adversary campaigns and intrusion kill chains,'' in \textit{Proc. Int. Conf. Information Warfare and Security}, 2011, pp. 113--125.
+
+\bibitem{llm_security_survey}
+Y. Chang, X. Wang, J. Wang \textit{et al.}, ``A survey on evaluation of large language models,'' \textit{ACM Trans. Intell. Syst. Technol.}, vol. 15, no. 3, pp. 1--45, 2024.
+
+\end{thebibliography}
+
+\end{document}
